@@ -9,7 +9,7 @@ type Row = {
   status: string;
   score_delta: number;
   profiles: { name: string | null; score: number } | null;
-  resources: { name: string } | null;
+  resources: { name: string; store_id: number } | null;
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -21,7 +21,7 @@ const STATUS_LABEL: Record<string, string> = {
 const NO_SHOW_MINUTES = 15;
 
 const ERRORS: Record<string, string> = {
-  ADMIN_ONLY: "관리자만 처리할 수 있습니다.",
+  NOT_OWNER: "내 매장 예약만 판정할 수 있습니다.",
   CANNOT_DECIDE: "이미 판정되었거나 판정할 수 없는 예약입니다.",
   NO_SHOW_TOO_EARLY: "노쇼는 예약 시각 15분이 지난 뒤 판정할 수 있습니다.",
   CANNOT_UNDO: "판정을 취소할 수 없는 예약입니다.",
@@ -38,7 +38,7 @@ function label(slot: string) {
   });
 }
 
-export default function Admin() {
+export default function Admin({ storeId }: { storeId: number }) {
   const supabase = useMemo(() => createClient(), []);
   const [pending, setPending] = useState<Row[]>([]);
   const [decided, setDecided] = useState<Row[]>([]);
@@ -52,11 +52,12 @@ export default function Admin() {
   }, []);
 
   const load = useCallback(async () => {
-    const cols = "id, slot, status, score_delta, profiles(name, score), resources(name)";
+    const cols = "id, slot, status, score_delta, profiles(name, score), resources!inner(name, store_id)";
     // 판정 대기: 시작 시각이 지난 예약
     const { data: a } = await supabase
       .from("reservations")
       .select(cols)
+      .eq("resources.store_id", storeId)
       .eq("status", "booked")
       .lte("slot", new Date().toISOString())
       .order("slot");
@@ -64,12 +65,13 @@ export default function Admin() {
     const { data: b } = await supabase
       .from("reservations")
       .select(cols)
+      .eq("resources.store_id", storeId)
       .in("status", ["done", "no_show"])
       .order("slot", { ascending: false })
       .limit(20);
     setPending((a as unknown as Row[]) ?? []);
     setDecided((b as unknown as Row[]) ?? []);
-  }, [supabase]);
+  }, [supabase, storeId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect

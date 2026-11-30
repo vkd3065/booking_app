@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { categoryOf, methodText } from "@/lib/category";
 import SiteHeader from "../site-header";
@@ -51,6 +52,9 @@ export default async function MyStore() {
                 </tr>
               </tbody>
             </table>
+            <Link href="/admin" className="btn btn-main mt-4 block py-2.5 text-center text-[15px]">
+              매장 관리 (판정, 예약 현황, 예약 대상)
+            </Link>
           </section>
         ) : (
           <StoreForm />

@@ -44,7 +44,7 @@ export default function PeakHours({ resources }: { resources: Resource[] }) {
       : await supabase.from("peak_hours").insert({ resource_id: resourceId, weekday: w, hour: h });
     setBusy(false);
     if (error) {
-      setMsg("실패: " + error.message);
+      setMsg("내 매장 예약 대상만 설정할 수 있습니다.");
       setTimeout(() => setMsg(""), 3000);
     }
     load();

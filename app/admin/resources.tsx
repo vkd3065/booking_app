@@ -8,7 +8,8 @@ type Resource = { id: number; name: string; open_hour: number; close_hour: numbe
 type Form = { id: number | null; name: string; open: number; close: number; price: number };
 
 const ERRORS: Record<string, string> = {
-  NOT_ADMIN: "관리자만 변경할 수 있습니다.",
+  NOT_OWNER: "내 매장 예약 대상만 변경할 수 있습니다.",
+  NO_STORE: "매장을 먼저 만들어 주세요.",
   BAD_NAME: "이름을 입력해 주세요.",
   BAD_HOURS: "운영 시작 시각이 종료 시각보다 빨라야 합니다.",
   BAD_PRICE: "요금은 0원 이상이어야 합니다.",
@@ -18,7 +19,7 @@ const EMPTY: Form = { id: null, name: "", open: 10, close: 20, price: 10000 };
 const HOURS = Array.from({ length: 25 }, (_, i) => i);
 
 // 예약 대상 관리 (A8)
-export default function Resources() {
+export default function Resources({ storeId }: { storeId: number }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   const [list, setList] = useState<Resource[]>([]);
@@ -27,9 +28,13 @@ export default function Resources() {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from("resources").select("id, name, open_hour, close_hour, active, price").order("id");
+    const { data } = await supabase
+      .from("resources")
+      .select("id, name, open_hour, close_hour, active, price")
+      .eq("store_id", storeId)
+      .order("id");
     setList(data ?? []);
-  }, [supabase]);
+  }, [supabase, storeId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect

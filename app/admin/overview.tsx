@@ -42,11 +42,12 @@ export default function Overview({ resources }: { resources: Resource[] }) {
     const { data } = await supabase
       .from("reservations")
       .select("id, slot, status, resource_id, profiles(name, score)")
+      .in("resource_id", resources.map((r) => r.id))
       .gte("slot", `${day}T00:00:00+09:00`)
       .lt("slot", `${addDays(day, 1)}T00:00:00+09:00`)
       .order("slot");
     setRows((data as unknown as Row[]) ?? []);
-  }, [supabase, day]);
+  }, [supabase, day, resources]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
