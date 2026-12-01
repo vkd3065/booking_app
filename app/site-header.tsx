@@ -13,6 +13,7 @@ export default function SiteHeader({
 }) {
   const menu = [
     { key: "book", href: "/", text: "예약하기" },
+    { key: "stores", href: "/stores", text: "매장 목록" },
     { key: "history", href: "/history", text: "점수 내역" },
     { key: "store", href: "/store", text: "내 매장" },
     ...(isAdmin ? [{ key: "admin", href: "/admin", text: "관리자" }] : []),

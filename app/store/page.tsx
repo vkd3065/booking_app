@@ -34,7 +34,11 @@ export default async function MyStore() {
                 </tr>
                 <tr>
                   <th>매장 주소</th>
-                  <td className="num">/s/{store.slug}</td>
+                  <td className="num">
+                    <Link href={store.slug === "main" ? "/" : `/s/${store.slug}`} className="text-pine underline">
+                      /s/{store.slug}
+                    </Link>
+                  </td>
                 </tr>
                 <tr>
                   <th>업종</th>
