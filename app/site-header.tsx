@@ -9,7 +9,7 @@ export default function SiteHeader({
 }: {
   name: string;
   isAdmin: boolean;
-  current: "book" | "history" | "store" | "admin";
+  current: "book" | "stores" | "history" | "store" | "admin";
 }) {
   const menu = [
     { key: "book", href: "/", text: "예약하기" },

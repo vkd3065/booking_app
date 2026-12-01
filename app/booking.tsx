@@ -75,12 +75,14 @@ export default function Booking({
   userId,
   storeName,
   resources,
+  names,
   score,
   suspendedUntil,
 }: {
   userId: string;
   storeName: string;
   resources: Resource[];
+  names: Record<number, { name: string; price: number }>;
   score: number;
   suspendedUntil: string | null;
 }) {
@@ -407,7 +409,7 @@ export default function Booking({
     }
     loadMine();
   }
-  const priceOf = (id: number) => resources.find((x) => x.id === id)?.price ?? 0;
+  const priceOf = (id: number) => names[id]?.price ?? 0;
   // 결제는 이용 시간(1시간) 안에만 (지난 예약은 관리자가 판정)
   const payable = due.filter((r) => now < new Date(r.slot).getTime() + 3600000);
 
@@ -637,7 +639,7 @@ export default function Booking({
                 <li key={r.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                   <span>
                     <span className="font-semibold">{label(r.slot)}</span>
-                    <span className="ml-1.5 text-sub">{resources.find((x) => x.id === r.resource_id)?.name}</span>
+                    <span className="ml-1.5 text-sub">{names[r.resource_id]?.name}</span>
                     <span className="num block text-xs leading-5 text-sub">{won(priceOf(r.resource_id))}</span>
                   </span>
                   <button className="btn btn-main shrink-0" onClick={() => setPaying(r)}>
@@ -722,7 +724,7 @@ export default function Booking({
                   <li key={r.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                     <span>
                       <span className="font-semibold">{label(r.slot)}</span>
-                      <span className="ml-1.5 text-sub">{resources.find((x) => x.id === r.resource_id)?.name}</span>
+                      <span className="ml-1.5 text-sub">{names[r.resource_id]?.name}</span>
                       <span className={`block text-xs leading-5 ${late ? "text-stop" : "text-sub"}`}>
                         {late
                           ? `무료 취소 마감 지남 (취소 시 −15점${lateDrop ? `, ${lateDrop.name} 등급으로 하락` : ""})`
@@ -750,7 +752,7 @@ export default function Booking({
                 <li key={w.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                   <span>
                     <span className="font-semibold">{label(w.slot)}</span>
-                    <span className="ml-1.5 text-sub">{resources.find((x) => x.id === w.resource_id)?.name}</span>
+                    <span className="ml-1.5 text-sub">{names[w.resource_id]?.name}</span>
                   </span>
                   <button className="btn shrink-0" onClick={() => leaveWait(w)}>
                     대기 취소
@@ -777,7 +779,7 @@ export default function Booking({
                 <tbody>
                   <tr>
                     <th>예약 대상</th>
-                    <td>{resources.find((x) => x.id === paying.resource_id)?.name}</td>
+                    <td>{names[paying.resource_id]?.name}</td>
                   </tr>
                   <tr>
                     <th>이용 일시</th>
@@ -826,7 +828,7 @@ export default function Booking({
                 <tbody>
                   <tr>
                     <th>예약 대상</th>
-                    <td>{resources.find((x) => x.id === pending.resourceId)?.name}</td>
+                    <td>{names[pending.resourceId]?.name}</td>
                   </tr>
                   <tr>
                     <th>예약 일시</th>
