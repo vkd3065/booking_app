@@ -4,8 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-type Resource = { id: number; name: string; open_hour: number; close_hour: number; active: boolean; price: number };
-type Form = { id: number | null; name: string; open: number; close: number; price: number };
+type Resource = {
+  id: number;
+  name: string;
+  open_hour: number;
+  close_hour: number;
+  active: boolean;
+  price: number;
+  capacity: number;
+};
+type Form = { id: number | null; name: string; open: number; close: number; price: number; capacity: number };
 
 const ERRORS: Record<string, string> = {
   NOT_OWNER: "내 매장 예약 대상만 변경할 수 있습니다.",
@@ -13,13 +21,15 @@ const ERRORS: Record<string, string> = {
   BAD_NAME: "이름을 입력해 주세요.",
   BAD_HOURS: "운영 시작 시각이 종료 시각보다 빨라야 합니다.",
   BAD_PRICE: "요금은 0원 이상이어야 합니다.",
+  BAD_CAPACITY: "정원은 1명에서 100명 사이로 입력해 주세요.",
+  ONE_PERSON_ONLY: "1인 방식 매장은 정원이 1명입니다.",
   HAS_RESERVATIONS: "남아 있는 예약이 있어 변경할 수 없습니다. 예약이 끝난 뒤 다시 시도해 주세요.",
 };
-const EMPTY: Form = { id: null, name: "", open: 10, close: 20, price: 10000 };
+const EMPTY: Form = { id: null, name: "", open: 10, close: 20, price: 10000, capacity: 1 };
 const HOURS = Array.from({ length: 25 }, (_, i) => i);
 
-// 예약 대상 관리 (A8)
-export default function Resources({ storeId }: { storeId: number }) {
+// 예약 대상 관리 (A8), 인원 방식 매장(group)은 정원도 입력
+export default function Resources({ storeId, group }: { storeId: number; group: boolean }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   const [list, setList] = useState<Resource[]>([]);
@@ -30,7 +40,7 @@ export default function Resources({ storeId }: { storeId: number }) {
   const load = useCallback(async () => {
     const { data } = await supabase
       .from("resources")
-      .select("id, name, open_hour, close_hour, active, price")
+      .select("id, name, open_hour, close_hour, active, price, capacity")
       .eq("store_id", storeId)
       .order("id");
     setList(data ?? []);
@@ -71,7 +81,11 @@ export default function Resources({ storeId }: { storeId: number }) {
       "save_resource",
       { p_id: form.id, p_name: form.name, p_open: form.open, p_close: form.close },
       form.id ? "수정했습니다." : "추가했습니다.",
-      (id) => supabase.rpc("set_resource_price", { p_id: id, p_price: form.price })
+      async (id) => {
+        const price = await supabase.rpc("set_resource_price", { p_id: id, p_price: form.price });
+        if (price.error || !group) return price;
+        return supabase.rpc("set_resource_capacity", { p_id: id, p_capacity: form.capacity });
+      }
     );
     if (ok) setForm(EMPTY);
   }
@@ -84,6 +98,7 @@ export default function Resources({ storeId }: { storeId: number }) {
             <th className="w-14">번호</th>
             <th>이름</th>
             <th>운영 시간</th>
+            <th>정원</th>
             <th>요금 (1시간)</th>
             <th>상태</th>
             <th className="w-40">관리</th>
@@ -97,6 +112,7 @@ export default function Resources({ storeId }: { storeId: number }) {
               <td>
                 {r.open_hour}:00 ~ {r.close_hour}:00
               </td>
+              <td>{r.capacity}명</td>
               <td>{r.price.toLocaleString("ko-KR")}원</td>
               <td className={r.active ? "text-pine" : ""}>{r.active ? "예약 받는 중" : "숨김"}</td>
               <td>
@@ -105,7 +121,14 @@ export default function Resources({ storeId }: { storeId: number }) {
                     className="btn"
                     disabled={busy}
                     onClick={() => {
-                      setForm({ id: r.id, name: r.name, open: r.open_hour, close: r.close_hour, price: r.price });
+                      setForm({
+                        id: r.id,
+                        name: r.name,
+                        open: r.open_hour,
+                        close: r.close_hour,
+                        price: r.price,
+                        capacity: r.capacity,
+                      });
                       setMsg(null);
                     }}
                   >
@@ -175,6 +198,31 @@ export default function Resources({ storeId }: { storeId: number }) {
                     </option>
                   ))}
                 </select>
+              </td>
+            </tr>
+            <tr>
+              <th className="!align-middle">정원</th>
+              <td className="font-normal">
+                {group ? (
+                  <>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      className="field w-20 text-right"
+                      value={form.capacity}
+                      onChange={(e) => setForm({ ...form, capacity: Number(e.target.value) })}
+                      required
+                    />
+                    <span className="ml-2">명</span>
+                    <span className="ml-3 text-xs text-sub">같은 시간에 받을 수 있는 인원</span>
+                  </>
+                ) : (
+                  <>
+                    1명
+                    <span className="ml-3 text-xs text-sub">1인 방식 업종은 같은 시간에 한 명만 받습니다.</span>
+                  </>
+                )}
               </td>
             </tr>
             <tr>

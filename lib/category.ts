@@ -1,6 +1,6 @@
 // 업종과 예약 방식
 // 1인 방식: 같은 시간에 한 명만 (미용실, 병원 등)
-// 인원 방식: 정원까지 여러 명 (식당, 카페 등), 정원은 다음 단계에서 설정
+// 인원 방식: 정원까지 여러 명 (식당, 카페 등), 정원은 예약 대상마다 설정 (22_capacity.sql도 같은 목록)
 export type Category = "hair" | "clinic" | "lab" | "restaurant" | "cafe" | "class" | "etc";
 
 export const CATEGORIES: { key: Category; name: string; group: boolean }[] = [

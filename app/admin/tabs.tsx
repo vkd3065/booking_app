@@ -31,11 +31,13 @@ export default function Tabs({
   resources,
   storeId,
   storeName,
+  group,
   isAdmin,
 }: {
   resources: Resource[];
   storeId: number | null;
   storeName: string;
+  group: boolean;
   isAdmin: boolean;
 }) {
   const tabs: Tab[] = [...(storeId ? STORE_TABS : []), ...(isAdmin ? ADMIN_TABS : [])];
@@ -64,7 +66,7 @@ export default function Tabs({
         {tab === "회원" && <Members />}
         {tab === "통계" && <StatsView />}
         {tab === "인기 시간대" && <PeakHours resources={resources} />}
-        {tab === "예약 대상" && storeId && <Resources storeId={storeId} />}
+        {tab === "예약 대상" && storeId && <Resources storeId={storeId} group={group} />}
         {tab === "이의신청" && <Appeals />}
         {tab === "AI 도우미" && <Assistant />}
       </section>
