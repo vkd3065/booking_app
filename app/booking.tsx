@@ -7,12 +7,12 @@ import { gradeOf, dropAfter, limitText } from "@/lib/grade";
 import ScoreRuler, { GRADE_TEXT } from "./score-ruler";
 import AiHelper from "./ai-helper";
 
-type Resource = { id: number; name: string; open_hour: number; close_hour: number; price: number };
-type MyReservation = { id: number; slot: string; resource_id: number };
+type Resource = { id: number; name: string; open_hour: number; close_hour: number; price: number; capacity: number };
+type MyReservation = { id: number; slot: string; resource_id: number; party_size: number; is_group: boolean };
 type Wait = { id: number; slot: string; resource_id: number };
 type Notice = { id: number; kind: string; body: string; created_at: string };
-// 확인 창이 떠 있는 동안의 예약 대기
-type Pending = { slot: string; resourceId: number; ahead: number; expiresAt: number; note: string };
+// 확인 창이 떠 있는 동안의 예약 대기 (party: 고른 인원, left: 남은 자리)
+type Pending = { slot: string; resourceId: number; ahead: number; expiresAt: number; note: string; party: number; left: number | null };
 
 const HOLD_SECONDS = 60;
 function holdUntil() {
@@ -63,6 +63,8 @@ const ERRORS: Record<string, string> = {
   TOO_EARLY: "예약 시각부터 결제할 수 있습니다.",
   PAY_CLOSED: "이용 시간이 지나 결제할 수 없습니다. 방문 여부는 관리자가 확인합니다.",
   ALREADY_PAID: "이미 결제된 예약입니다.",
+  NOT_ENOUGH_SEATS: "남은 자리가 부족합니다. 인원을 줄이거나 다른 시간을 선택해 주세요.",
+  BAD_PARTY: "인원을 다시 선택해 주세요.",
 };
 const won = (n: number) => n.toLocaleString("ko-KR") + "원";
 
@@ -74,6 +76,7 @@ function toMessage(raw: string) {
 export default function Booking({
   userId,
   storeName,
+  group,
   resources,
   names,
   score,
@@ -81,6 +84,7 @@ export default function Booking({
 }: {
   userId: string;
   storeName: string;
+  group: boolean; // 인원 방식 매장
   resources: Resource[];
   names: Record<number, { name: string; price: number }>;
   score: number;
@@ -166,7 +170,7 @@ export default function Booking({
   const loadMine = useCallback(async () => {
     const nowIso = new Date().toISOString();
     const [res, w, n] = await Promise.all([
-      supabase.from("reservations").select("id, slot, resource_id").eq("user_id", userId).eq("status", "booked").order("slot"),
+      supabase.from("reservations").select("id, slot, resource_id, party_size, is_group").eq("user_id", userId).eq("status", "booked").order("slot"),
       supabase.from("waitlist").select("id, slot, resource_id").eq("user_id", userId).eq("status", "waiting").gt("slot", nowIso).order("slot"),
       supabase
         .from("notices")
@@ -213,6 +217,35 @@ export default function Booking({
     pendingRef.current = pending;
   }, [pending]);
 
+  // 인원 방식: 다른 회원이 예약하면 남은 자리와 내 순서를 다시 확인
+  const refreshSeats = useCallback(
+    async (p: Pending) => {
+      const [s, h] = await Promise.all([
+        supabase.rpc("seats_left", { p_resource_id: p.resourceId, p_slot: p.slot }),
+        supabase.rpc("hold_position", { p_resource_id: p.resourceId, p_slot: p.slot }),
+      ]);
+      const left = (s.data as number | null) ?? 0;
+      if (left <= 0) {
+        setPending(null);
+        showToast(ERRORS.SLOT_TAKEN);
+        return;
+      }
+      const ahead = (h.data as number | null) ?? 0;
+      setPending((cur) =>
+        cur && cur.slot === p.slot
+          ? {
+              ...cur,
+              left,
+              ahead,
+              party: Math.min(cur.party, left),
+              note: ahead === 0 ? `남은 자리는 ${left}명입니다. 지금 예약하기를 누르면 예약됩니다.` : cur.note,
+            }
+          : cur
+      );
+    },
+    [supabase, showToast]
+  );
+
   // Esc로 확인 창 닫기 (대기 취소)
   useEffect(() => {
     if (!pending) return;
@@ -256,6 +289,11 @@ export default function Booking({
         const p = pendingRef.current;
         if (p && p.resourceId === resourceId && sameTime(p.slot, payload?.slot)) {
           if (payload?.type === "booked") {
+            // 인원 방식은 자리가 남았으면 이어서 예약할 수 있음
+            if (group) {
+              refreshSeats(p);
+              return;
+            }
             // 앞사람이 확인함 → 내 대기는 끝
             setPending(null);
             showToast(ERRORS.SLOT_TAKEN);
@@ -286,7 +324,7 @@ export default function Booking({
       supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supabase, resourceId, weekKey, loadTaken, loadMine, showToast]);
+  }, [supabase, resourceId, weekKey, loadTaken, loadMine, showToast, group, refreshSeats]);
 
   // 시간 칸을 누름: 예약 대기 등록 (아직 예약 아님)
   // (AI 도우미가 고른 시간도 같은 길로 들어옴)
@@ -302,14 +340,19 @@ export default function Booking({
       loadTaken();
       return;
     }
+    const expiresAt = holdUntil();
     supabase.channel(`slots-${rid}`).httpSend("changed", { type: "held", slot, from: TAB_ID });
+    // 인원 방식은 남은 자리를 같이 보여 줌
+    const seats = group ? await supabase.rpc("seats_left", { p_resource_id: rid, p_slot: slot }) : null;
     setLeft(HOLD_SECONDS);
     setPending({
       slot,
       resourceId: rid,
       ahead: (data as number) ?? 0,
-      expiresAt: holdUntil(),
+      expiresAt,
       note: "",
+      party: 1,
+      left: seats ? ((seats.data as number | null) ?? null) : null,
     });
   }
 
@@ -321,6 +364,7 @@ export default function Booking({
     const { error } = await supabase.rpc("book_slot", {
       p_resource_id: p.resourceId,
       p_slot: p.slot,
+      p_party: p.party,
     });
     setBusySlot(null);
     if (error) {
@@ -328,12 +372,19 @@ export default function Booking({
         setPending({ ...p, note: ERRORS.WAIT_TURN });
         return;
       }
+      // 그사이 자리가 줄었으면 창을 닫지 않고 인원을 줄이게 함
+      if (error.message.includes("NOT_ENOUGH_SEATS")) {
+        const { data } = await supabase.rpc("seats_left", { p_resource_id: p.resourceId, p_slot: p.slot });
+        const left = (data as number | null) ?? 0;
+        setPending({ ...p, left, party: Math.max(1, Math.min(p.party, left)), note: `남은 자리가 ${left}명입니다. 인원을 줄여 다시 예약해 주세요.` });
+        return;
+      }
       await supabase.rpc("release_hold", { p_resource_id: p.resourceId, p_slot: p.slot });
       setPending(null);
       showToast(toMessage(error.message));
     } else {
       setPending(null);
-      showToast(`${label(p.slot)} 예약이 완료되었습니다.`, true);
+      showToast(`${label(p.slot)}${group ? ` ${p.party}명` : ""} 예약이 완료되었습니다.`, true);
       supabase.channel(`slots-${p.resourceId}`).httpSend("changed", { type: "booked", slot: p.slot, from: TAB_ID });
     }
     loadTaken();
@@ -410,6 +461,7 @@ export default function Booking({
     loadMine();
   }
   const priceOf = (id: number) => names[id]?.price ?? 0;
+  const capOf = (id: number) => resources.find((r) => r.id === id)?.capacity ?? 1;
   // 결제는 이용 시간(1시간) 안에만 (지난 예약은 관리자가 판정)
   const payable = due.filter((r) => now < new Date(r.slot).getTime() + 3600000);
 
@@ -522,8 +574,10 @@ export default function Booking({
                               <span className="hatch flex h-full items-center justify-center font-semibold text-top">
                                 대기 중
                               </span>
-                            ) : closed ? (
-                              <span className="hatch flex h-full items-center justify-center text-[#8b9198]">예약됨</span>
+                            ) : closed || group ? (
+                              <span className="hatch flex h-full items-center justify-center text-[#8b9198]">
+                                {group ? "마감" : "예약됨"}
+                              </span>
                             ) : (
                               <button
                                 onClick={() => joinWait(slot)}
@@ -566,7 +620,7 @@ export default function Booking({
               <i className="inline-block h-3 w-3 bg-pine" /> 내 예약
             </li>
             <li className="flex items-center gap-1">
-              <i className="hatch inline-block h-3 w-3 border border-line" /> 예약됨 (누르면 대기 신청)
+              <i className="hatch inline-block h-3 w-3 border border-line" /> {group ? "마감 (정원이 다 참)" : "예약됨 (누르면 대기 신청)"}
             </li>
             <li className="flex items-center gap-1">
               <i className="inline-block h-3 w-3 border border-line bg-warn-wash" /> 다른 회원 결정 중
@@ -580,6 +634,11 @@ export default function Booking({
           </ul>
           <p className="mt-3 text-xs leading-5 text-sub">
             ※ {resource?.name} 운영 시간은 {resource?.open_hour}:00 ~ {resource?.close_hour}:00이며, 1시간 단위로 예약합니다.
+            {group && resource && (
+              <>
+                <br />※ 같은 시간에 정원 {resource.capacity}명까지 예약을 받습니다. 확인 창에서 인원을 고릅니다.
+              </>
+            )}
             <br />※ &apos;가능&apos; 칸을 누르면 확인 창이 뜨고, {HOLD_SECONDS}초 안에 예약하기를 눌러야 예약됩니다.
             <br />※ 같은 시간을 여러 명이 누르면 먼저 누른 회원에게 우선권이 있습니다.
             {resource && (
@@ -587,7 +646,11 @@ export default function Booking({
                 <br />※ 이용 요금은 1시간 {won(resource.price)}이며, 예약한 시간 안에 이 화면에서 결제합니다. (테스트 결제)
               </>
             )}
-            <br />※ &apos;예약됨&apos; 칸을 누르면 대기 신청을 할 수 있습니다. 취소가 나오면 신용 점수가 높은 순으로 자동 예약됩니다.
+            {!group && (
+              <>
+                <br />※ &apos;예약됨&apos; 칸을 누르면 대기 신청을 할 수 있습니다. 취소가 나오면 신용 점수가 높은 순으로 자동 예약됩니다.
+              </>
+            )}
           </p>
         </section>
 
@@ -639,7 +702,10 @@ export default function Booking({
                 <li key={r.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                   <span>
                     <span className="font-semibold">{label(r.slot)}</span>
-                    <span className="ml-1.5 text-sub">{names[r.resource_id]?.name}</span>
+                    <span className="ml-1.5 text-sub">
+                      {names[r.resource_id]?.name}
+                      {r.is_group && ` ${r.party_size}명`}
+                    </span>
                     <span className="num block text-xs leading-5 text-sub">{won(priceOf(r.resource_id))}</span>
                   </span>
                   <button className="btn btn-main shrink-0" onClick={() => setPaying(r)}>
@@ -724,7 +790,10 @@ export default function Booking({
                   <li key={r.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                     <span>
                       <span className="font-semibold">{label(r.slot)}</span>
-                      <span className="ml-1.5 text-sub">{names[r.resource_id]?.name}</span>
+                      <span className="ml-1.5 text-sub">
+                        {names[r.resource_id]?.name}
+                        {r.is_group && ` ${r.party_size}명`}
+                      </span>
                       <span className={`block text-xs leading-5 ${late ? "text-stop" : "text-sub"}`}>
                         {late
                           ? `무료 취소 마감 지남 (취소 시 −15점${lateDrop ? `, ${lateDrop.name} 등급으로 하락` : ""})`
@@ -834,6 +903,29 @@ export default function Booking({
                     <th>예약 일시</th>
                     <td>{label(pending.slot)}</td>
                   </tr>
+                  {group && (
+                    <tr>
+                      <th>인원</th>
+                      <td>
+                        <select
+                          className="field px-2 py-1"
+                          value={pending.party}
+                          onChange={(e) => setPending({ ...pending, party: Number(e.target.value) })}
+                        >
+                          {Array.from({ length: Math.max(1, pending.left ?? capOf(pending.resourceId)) }, (_, i) => i + 1).map((n) => (
+                            <option key={n} value={n}>
+                              {n}명
+                            </option>
+                          ))}
+                        </select>
+                        {pending.left !== null && (
+                          <span className="ml-2 text-xs text-sub">
+                            남은 자리 {pending.left}명 (정원 {capOf(pending.resourceId)}명)
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  )}
                   <tr>
                     <th>이용 요금</th>
                     <td>{won(priceOf(pending.resourceId))} (이용 당일 결제)</td>
@@ -853,7 +945,7 @@ export default function Booking({
                 </p>
               )}
               {pending.note && (
-                <p className={`mt-3 ${pending.note === ERRORS.WAIT_TURN ? "text-warn" : "font-semibold text-pine"}`}>
+                <p className={`mt-3 ${pending.note.endsWith("예약됩니다.") ? "font-semibold text-pine" : "text-warn"}`}>
                   ※ {pending.note}
                 </p>
               )}

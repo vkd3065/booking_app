@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { categoryOf } from "@/lib/category";
 import Booking from "./booking";
 import SiteHeader from "./site-header";
 
@@ -16,12 +17,12 @@ export default async function StoreView({ slug }: { slug: string }) {
     .eq("id", userId)
     .single();
 
-  const { data: store } = await supabase.from("stores").select("id, name").eq("slug", slug).maybeSingle();
+  const { data: store } = await supabase.from("stores").select("id, name, category").eq("slug", slug).maybeSingle();
   if (!store) notFound();
 
   const { data: resources, error } = await supabase
     .from("resources")
-    .select("id, name, open_hour, close_hour, price")
+    .select("id, name, open_hour, close_hour, price, capacity")
     .eq("store_id", store.id)
     .eq("active", true)
     .order("id");
@@ -46,6 +47,7 @@ export default async function StoreView({ slug }: { slug: string }) {
         <Booking
           userId={userId}
           storeName={store.name}
+          group={categoryOf(store.category).group}
           resources={resources ?? []}
           names={names}
           score={score}
