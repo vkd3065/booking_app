@@ -23,6 +23,7 @@ const ERRORS: Record<string, string> = {
   BAD_PRICE: "요금은 0원 이상이어야 합니다.",
   BAD_CAPACITY: "정원은 1명에서 100명 사이로 입력해 주세요.",
   ONE_PERSON_ONLY: "1인 방식 매장은 정원이 1명입니다.",
+  CAPACITY_TOO_SMALL: "이미 받은 예약 인원보다 정원을 작게 할 수 없습니다.",
   HAS_RESERVATIONS: "남아 있는 예약이 있어 변경할 수 없습니다. 예약이 끝난 뒤 다시 시도해 주세요.",
 };
 const EMPTY: Form = { id: null, name: "", open: 10, close: 20, price: 10000, capacity: 1 };

@@ -9,6 +9,8 @@ type Row = {
   slot: string;
   status: string;
   resource_id: number;
+  party_size: number;
+  is_group: boolean;
   profiles: { name: string | null; score: number } | null;
 };
 
@@ -41,7 +43,7 @@ export default function Overview({ resources }: { resources: Resource[] }) {
   const load = useCallback(async () => {
     const { data } = await supabase
       .from("reservations")
-      .select("id, slot, status, resource_id, profiles(name, score)")
+      .select("id, slot, status, resource_id, party_size, is_group, profiles(name, score)")
       .in("resource_id", resources.map((r) => r.id))
       .gte("slot", `${day}T00:00:00+09:00`)
       .lt("slot", `${addDays(day, 1)}T00:00:00+09:00`)
@@ -113,7 +115,8 @@ export default function Overview({ resources }: { resources: Resource[] }) {
                       {cell.map((r) => (
                         <div key={r.id} className={`flex justify-between gap-2 px-2 py-1 ${STATUS[r.status]?.cls}`}>
                           <span>
-                            {r.profiles?.name ?? "회원"} <span className="text-xs opacity-70">{r.profiles?.score}점</span>
+                            {r.profiles?.name ?? "회원"}
+                            {r.is_group && ` (${r.party_size}명)`} <span className="text-xs opacity-70">{r.profiles?.score}점</span>
                           </span>
                           <span className="text-xs font-semibold">{STATUS[r.status]?.text}</span>
                         </div>

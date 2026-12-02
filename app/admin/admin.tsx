@@ -8,6 +8,8 @@ type Row = {
   slot: string;
   status: string;
   score_delta: number;
+  party_size: number;
+  is_group: boolean;
   profiles: { name: string | null; score: number } | null;
   resources: { name: string; store_id: number } | null;
 };
@@ -52,7 +54,7 @@ export default function Admin({ storeId }: { storeId: number }) {
   }, []);
 
   const load = useCallback(async () => {
-    const cols = "id, slot, status, score_delta, profiles(name, score), resources!inner(name, store_id)";
+    const cols = "id, slot, status, score_delta, party_size, is_group, profiles(name, score), resources!inner(name, store_id)";
     // 판정 대기: 시작 시각이 지난 예약
     const { data: a } = await supabase
       .from("reservations")
@@ -121,7 +123,10 @@ export default function Admin({ storeId }: { storeId: number }) {
                 <tr key={r.id}>
                   <td>{label(r.slot)}</td>
                   <td>{r.resources?.name}</td>
-                  <td>{r.profiles?.name ?? "회원"}</td>
+                  <td>
+                    {r.profiles?.name ?? "회원"}
+                    {r.is_group && ` (${r.party_size}명)`}
+                  </td>
                   <td>{r.profiles?.score}</td>
                   <td className="text-sub">
                     {passed < 60 ? `${passed}분` : `${Math.floor(passed / 60)}시간`}
@@ -180,7 +185,10 @@ export default function Admin({ storeId }: { storeId: number }) {
               <tr key={r.id}>
                 <td>{label(r.slot)}</td>
                 <td>{r.resources?.name}</td>
-                <td>{r.profiles?.name ?? "회원"}</td>
+                <td>
+                  {r.profiles?.name ?? "회원"}
+                  {r.is_group && ` (${r.party_size}명)`}
+                </td>
                 <td className={r.status === "no_show" ? "font-semibold text-stop" : "font-semibold text-pine"}>
                   {STATUS_LABEL[r.status]}
                 </td>
